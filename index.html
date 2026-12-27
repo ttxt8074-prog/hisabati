@@ -17,9 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
-  
 [hidden]{display:none!important}
-
 :root{--bg:#eef3f1;--card:#fff;--ink:#12302b;--mute:#566d68;--line:#cbd8d4;--in:#0b7a53;--out:#b3362c;--acc:#155e75;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1f1c;--card:#172b27;--ink:#e6f1ee;--mute:#9bb3ad;--line:#2c4640;--in:#4fd1a0;--out:#ff8a7d;--acc:#67c3dc}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#0f1f1c;--card:#172b27;--ink:#e6f1ee;--mute:#9bb3ad;--line:#2c4640;--in:#4fd1a0;--out:#ff8a7d;--acc:#67c3dc}
@@ -238,7 +236,7 @@ async function debtAct(k,a,b){
   if(k==='pclose')$('pdlg').close();
   if(k==='pay'){payId=a;const x=debts.find(y=>y.id===a);$('pdt').textContent=x.name+' — المتبقي '+fmt(left(x));$('pamt').value=left(x);$('pdate').value=iso(new Date());$('pnote').value='';$('perr').textContent='';$('pdlg').showModal()}
   if(k==='ddel'){if(arm!==a)arm=a;else{if(col)await col.doc(a).delete();debts=debts.filter(x=>x.id!==a);if(!col)keep();arm=''}render()}
-  if(k==='pdel'){if(arm!==b)arm=b;else{const x=debts.find(y=>y.id===a);await putDebt({...x,pays:x.pays.filter(y=>y.i!==b)});arm=''}render()}
+  if(k==='pdel'){if(arm!==b)arm=b;else{const x=debts.find(y=>y.id===a);await putDebt({...x,pays:x.pays.filter(y=>y.i!==b)});if(tx.some(t=>t.id===b)){if(col)await col.doc(b).delete();tx=tx.filter(t=>t.id!==b);if(!col)keep()}arm=''}render()}
 }
 $('dsave').onclick=async()=>{
   const name=$('dname').value.trim(),amount=num($('damt').value),date=$('ddate').value;
@@ -252,7 +250,8 @@ $('dsave').onclick=async()=>{
 async function addPay(id,amount,date,note){
   const x=debts.find(y=>y.id===id);
   if(!x||!(amount>0)||amount>left(x)||!date)throw 0;
-  await putDebt({...x,pays:[...x.pays,{i:uid(),amount,date,note}]});
+  const i=uid();await putDebt({...x,pays:[...x.pays,{i,amount,date,note}]});
+  if(x.dir==='them')await put({id:i,type:'out',amount,cat:cfg.out.some(c=>c.i==='c7')?'c7':cfg.out[0].i,why:'تسديد دين: '+x.name,date,note});
 }
 $('psave').onclick=async()=>{
   $('psave').disabled=true;
@@ -337,18 +336,20 @@ async function parse(raw){
     return{answer:'المصروف: '+fmt(sum(a,'out'))+' | الدخل: '+fmt(sum(a,'in'))+' د.ع'};
   }
   if(!amount)return{answer:'ما عرفت المبلغ، گوله مرة ثانية.'};
-  const owes=debts.filter(x=>left(x)>0&&t.includes(norm(x.name)));
-  const back=/رجعلي|سددلي|انطاني من الدين/.test(t),gave=/سددت|رجعت ل|وفيت/.test(t);
+  const back=/رجعلي|سددلي|رجعني|انطاني من الدين/.test(t);
+  const gave=!back&&/سددت|اسدد|تسديد|وفيت|رجعت ل|(ودي|حول|خلي|دزيت|دفعت|طلعت|نطيت).*(للدين|الدين|ديني)|للدين/.test(t);
   if(back||gave){
-    const m=owes.filter(x=>x.dir===(back?'me':'them'));
-    return m.length===1?{pays:[{debt:m[0].id,amount,date}]}:{answer:'ما گدرت أحدد الدين، سجل التسديد من قسم الديون.'};
+    const open=debts.filter(x=>x.dir===(back?'me':'them')&&left(x)>0),named=open.filter(x=>t.includes(norm(x.name))),m=named.length?named:open;
+    if(!m.length)return{answer:'ماكو دين مفتوح حتى أسدده. سجّل الدين أول، مثلاً: استدنت من حسن 100 الف.'};
+    if(m.length>1)return{answer:'عندك أكثر من دين، گول الاسم: '+m.map(x=>x.name).join('، ')};
+    if(amount>left(m[0]))return{answer:'المبلغ أكثر من المتبقي ('+fmt(left(m[0]))+').'};
+    return{pays:[{debt:m[0].id,amount,date}]};
   }
-  if(/دين|استدنت|سلفة|قرض/.test(t)){
-    const them=/استدنت|اخذت|تداينت/.test(t),m=t.match(them?/من\s+(\S+)/:/(?:انطيت|سلفت|داينت)\s+(\S+)/);
-    return m?{debts:[{dir:them?'them':'me',name:m[1],amount,date}]}:{answer:'گول مثلاً: انطيت علي 50 الف دين.'};
+  if(/دين|استدنت|تداينت|سلف|داينت|قرض/.test(t)){
+    const them=/استدنت|اخذت|تداينت|تسلفت/.test(t),m=t.match(them?/من\s+(\S+)/:/(?:انطيت|نطيت|سلفت|داينت|وديت)\s+(\S+)/);
+    return m?{debts:[{dir:them?'them':'me',name:m[1],amount,date}]}:{answer:'گول الاسم، مثلاً: انطيت علي 50 الف دين، أو: استدنت من حسن 50 الف.'};
   }
-  const type=/استلمت|قبضت|اجاني|وصلني|حصلت|راتب|دخل/.test(t)?'in':/صرفت|دفعت|اشتريت|انطيت/.test(t)?'out':'';
-  if(!type)return{answer:'گول «صرفت» أو «استلمت» ويا المبلغ.'};
+  const type=!/صرفت|دفعت|اشتريت|انطيت/.test(t)&&/استلمت|قبضت|اجاني|اجتني|وصلني|حصلت|ربحت|بعت|راتب|دخل/.test(t)?'in':'out';
   const hit=cfg[type].find(c=>t.includes(norm(c.n)));
   const cat=hit?hit.i:type==='in'?(/راتب/.test(t)?'s1':'s3'):Object.keys(KEYS).find(k=>KEYS[k].test(t))||'c7';
   return{ops:[{type,amount,cat:cfg[type].some(c=>c.i===cat)?cat:cfg[type][0]?.i,why:raw,date}]};
