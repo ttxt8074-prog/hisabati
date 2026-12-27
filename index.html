@@ -115,7 +115,7 @@ function range(){
 }
 const views={
 home(){const t=iso(new Date()),d=between(t,t),i=sum(tx,'in'),o=sum(tx,'out');
-  return cards([['الرصيد الحالي',i-o],['مجموع الدخل',i,'in'],['مجموع المصروفات',o,'out'],['المتبقي هذا الشهر',(a=>sum(a,'in')-sum(a,'out'))(between(t.slice(0,8)+'01',t.slice(0,8)+'31'))],['دخل اليوم',sum(d,'in'),'in'],['مصروفات اليوم',sum(d,'out'),'out']])+'<h2>آخر العمليات</h2>'+ops([...tx].sort((x,y)=>y.date.localeCompare(x.date)).slice(0,6))},
+  return cards([['الرصيد الحالي',i-o],['مجموع الدخل',i,'in'],['مجموع المصروفات',o,'out'],['المتبقي هذا الشهر',(a=>sum(a,'in')-sum(a,'out'))(between(t.slice(0,8)+'01',t.slice(0,8)+'31'))],['دخل اليوم',sum(d,'in'),'in'],['مصروفات اليوم',sum(d,'out'),'out']])+cards([['صافي دخل اليوم',sum(d,'in')-sum(d,'out')]])+'<h2>الديون</h2>'+cards([['استلمت من ديوني',debts.filter(x=>x.dir==='me').reduce((n,x)=>n+paid(x),0),'in'],['سددت من ديوني',debts.filter(x=>x.dir==='them').reduce((n,x)=>n+paid(x),0),'out'],['المطلوب من عندي',debts.filter(x=>x.dir==='them').reduce((n,x)=>n+left(x),0),'out'],['أطلب الناس',debts.filter(x=>x.dir==='me').reduce((n,x)=>n+left(x),0),'in']])+'<div class="row"><button class="pri grow" data-a="dnew">إضافة دين</button></div><h2>آخر العمليات</h2>'+ops([...tx].sort((x,y)=>y.date.localeCompare(x.date)).slice(0,6))},
 reports(){const[a,b]=range(),r=between(a,b);
   let h='<div class="row">'+[['day','يومي'],['week','أسبوعي'],['month','شهري'],['year','سنوي']].map(([k,n])=>`<button class="${per===k?'pri':''}" data-a="per:${k}">${n}</button>`).join('')+`</div><div class="row"><button data-a="move:-1">السابق</button><b class="grow">${a===b?a+' '+dname(a):a+' إلى '+b}</b><button data-a="move:1">التالي</button></div>`+totals(r);
   if(per==='week'){const days=[];for(let d=day(a);iso(d)<=b;d.setDate(d.getDate()+1)){const k=iso(d),x=between(k,k),i=sum(x,'in'),o=sum(x,'out');days.push([k,dname(k),fmt(i),fmt(o),fmt(i-o)])}h+='<h2>أيام الأسبوع</h2>'+table(['التاريخ','اليوم','الدخل','المصروف','الصافي'],days)}
@@ -216,19 +216,19 @@ function ready(t){$('state').textContent=t;document.querySelectorAll('[data-a^=n
 function useLocal(){try{const d=JSON.parse(localStorage.getItem('hisabati'));if(d){tx=d.tx;cfg=d.cfg;debts=d.debts||[]}}catch(e){}ready('البيانات محفوظة على هذا الجهاز فقط.')}
 
 
-const paid=x=>x.pays.reduce((n,y)=>n+y.amount,0),left=x=>x.amount-paid(x);
+const added=x=>(x.adds||[]).reduce((n,y)=>n+y.amount,0),paid=x=>x.pays.reduce((n,y)=>n+y.amount,0),left=x=>x.amount-paid(x);
 const isDate=s=>/^\d{4}-\d\d-\d\d$/.test(s);
 const validDebt=x=>/^d\w+$/.test(x.id)&&(x.dir==='me'||x.dir==='them')&&x.amount>0&&isDate(x.date)&&Array.isArray(x.pays)&&x.pays.every(y=>/^t\w+$/.test(y.i)&&y.amount>0&&isDate(y.date));
 const did=()=>'d'+uid();
 async function putDebt(x){if(col)await col.doc(x.id).set(x);debts=debts.filter(y=>y.id!==x.id).concat(x);if(!col)keep()}
 function debtList(){
-  return [['me','ديون إليّ'],['them','ديون عليّ']].map(([k,t])=>'<h2>'+t+'</h2>'+(debts.filter(x=>x.dir===k&&x.name.includes(dq)).sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{const p=paid(x),l=x.amount-p,id=esc(x.id);
-    return `<div class="card" style="margin-bottom:8px"><strong>${esc(x.name)}</strong> — <span class="${l<=0?'in':'out'}">${l<=0?'مسدد بالكامل':p?'مسدد جزئياً':'غير مسدد'}</span><b>المتبقي ${fmt(l)} د.ع</b><small>الأصلي ${fmt(x.amount)} | ${k==='me'?'المستلم':'المدفوع'} ${fmt(p)}<br>التاريخ ${x.date}${x.due?' | الاستحقاق '+esc(x.due)+(l>0&&x.due<iso(new Date())?' (متأخر)':''):''}<br>${esc(x.note)}</small>`+
-    (x.pays.length?'<details><summary>سجل التسديدات</summary>'+x.pays.map(y=>`<div class="row"><span class="grow">${y.date}: ${fmt(y.amount)} ${esc(y.note)}</span><button data-a="pdel:${id}:${esc(y.i)}">${arm===y.i?'تأكيد':'حذف'}</button></div>`).join('')+'</details>':'')+
+  return [['me','أطلب الناس'],['them','المطلوب من عندي']].map(([k,t])=>'<h2>'+t+'</h2>'+(debts.filter(x=>x.dir===k&&x.name.includes(dq)).sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{const p=paid(x),l=x.amount-p,id=esc(x.id);
+    return `<div class="card" style="margin-bottom:8px"><strong>${esc(x.name)}</strong> — <span class="${l<=0?'in':'out'}">${l<=0?'مسدد بالكامل':p?'مسدد جزئياً':'غير مسدد'}</span><b>المتبقي ${fmt(l)} د.ع</b><small>الأصلي ${fmt(x.amount-added(x))} | المجموع ${fmt(x.amount)} | ${k==='me'?'المستلم':'المدفوع'} ${fmt(p)}<br>التاريخ ${x.date}${x.due?' | الاستحقاق '+esc(x.due)+(l>0&&x.due<iso(new Date())?' (متأخر)':''):''}<br>${esc(x.note)}</small>`+
+    ((x.adds||[]).length?'<details><summary>سجل الإضافات</summary>'+x.adds.map(y=>`<div>${y.date}: ${fmt(y.amount)}</div>`).join('')+'</details>':'')+(x.pays.length?'<details><summary>سجل التسديدات</summary>'+x.pays.map(y=>`<div class="row"><span class="grow">${y.date}: ${fmt(y.amount)} ${esc(y.note)}</span><button data-a="pdel:${id}:${esc(y.i)}">${arm===y.i?'تأكيد':'حذف'}</button></div>`).join('')+'</details>':'')+
     `<div class="row">${l>0?`<button class="pri" data-a="pay:${id}">تسديد</button>`:''}<button data-a="dedit:${id}">تعديل</button><button data-a="ddel:${id}">${arm===x.id?'تأكيد الحذف':'حذف'}</button></div></div>`}).join('')||'<small>ماكو ديون.</small>')).join('');
 }
 views.debts=()=>{const s=k=>debts.filter(x=>x.dir===k).reduce((n,x)=>n+left(x),0),a=s('me'),b=s('them');
-  return cards([['أطلب من الناس',a,'in'],['مطلوب مني',b,'out'],['صافي الفرق',a-b]])+'<div class="row"><button class="pri grow" data-a="dnew">إضافة دين</button></div><input id="dq" style="width:100%" placeholder="بحث باسم الشخص" value="'+esc(dq)+'"><div id="dlist">'+debtList()+'</div>'};
+  return cards([['أطلب الناس',a,'in'],['المطلوب من عندي',b,'out'],['صافي الفرق',a-b]])+'<div class="row"><button class="pri grow" data-a="dnew">إضافة دين</button></div><input id="dq" style="width:100%" placeholder="بحث باسم الشخص" value="'+esc(dq)+'"><div id="dlist">'+debtList()+'</div><h2>تقرير الأشخاص</h2>'+table(['الاسم','النوع','المجموع','المسدد/المستلم','المتبقي'],Object.values(debts.reduce((o,x)=>{const k=x.dir+x.name,r=o[k]||(o[k]=[esc(x.name),x.dir==='me'?'إلي':'عليّ',0,0,0]);r[2]+=x.amount;r[3]+=paid(x);r[4]+=left(x);return o},{})).map(r=>[r[0],r[1],fmt(r[2]),fmt(r[3]),fmt(r[4])]))};
 function openDebt(x){dEdit=x||null;$('ddt').textContent=x?'تعديل دين':'دين جديد';$('ddir').value=x?x.dir:'me';$('dname').value=x?x.name:'';$('damt').value=x?x.amount:'';$('ddate').value=x?x.date:iso(new Date());$('ddue').value=x?x.due:'';$('dnote').value=x?x.note:'';$('derr').textContent='';$('ddlg').showModal()}
 async function debtAct(k,a,b){
   if(k==='dnew'||k==='dedit'){if(!$('state').textContent.includes('دا يتحمل'))openDebt(debts.find(x=>x.id===a))}
@@ -241,9 +241,9 @@ async function debtAct(k,a,b){
 $('dsave').onclick=async()=>{
   const name=$('dname').value.trim(),amount=num($('damt').value),date=$('ddate').value;
   if(!name||!(amount>0)||!date)return $('derr').textContent='اكتب الاسم والمبلغ والتاريخ.';
-  if(dEdit&&amount<paid(dEdit))return $('derr').textContent='المبلغ أقل من المسدد.';
+  if(dEdit&&(amount<paid(dEdit)||amount<=added(dEdit)))return $('derr').textContent='المبلغ أقل من المسدد أو الإضافات.';
   $('dsave').disabled=true;
-  try{await putDebt({id:dEdit?dEdit.id:did(),dir:$('ddir').value,name,amount,date,due:$('ddue').value,note:$('dnote').value.trim(),pays:dEdit?dEdit.pays:[]});$('ddlg').close();render()}
+  try{await putDebt({id:dEdit?dEdit.id:did(),dir:$('ddir').value,name,amount,date,due:$('ddue').value,note:$('dnote').value.trim(),pays:dEdit?dEdit.pays:[],adds:dEdit?.adds||[]});$('ddlg').close();render()}
   catch(e){$('derr').textContent='ما انحفظ، جرّب مرة ثانية.'}
   $('dsave').disabled=false;
 };
@@ -251,7 +251,6 @@ async function addPay(id,amount,date,note){
   const x=debts.find(y=>y.id===id);
   if(!x||!(amount>0)||amount>left(x)||!date)throw 0;
   const i=uid();await putDebt({...x,pays:[...x.pays,{i,amount,date,note}]});
-  if(x.dir==='them')await put({id:i,type:'out',amount,cat:cfg.out.some(c=>c.i==='c7')?'c7':cfg.out[0].i,why:'تسديد دين: '+x.name,date,note});
 }
 $('psave').onclick=async()=>{
   $('psave').disabled=true;
@@ -280,12 +279,13 @@ function clean(r){return(Array.isArray(r.ops)?r.ops:[]).filter(o=>(o.type==='in'
 function cleanDebt(r){
   const n=(r.debts||[]).filter(o=>(o.dir==='me'||o.dir==='them')&&o.name&&o.amount>0&&isDate(o.date)).map(o=>({k:'debt',v:{id:did(),dir:o.dir,name:String(o.name),amount:Number(o.amount),date:o.date,due:isDate(o.due)?o.due:'',note:'',pays:[]}}));
   const p=(r.pays||[]).filter(o=>debts.some(x=>x.id===o.debt&&o.amount>0&&o.amount<=left(x))&&isDate(o.date)).map(o=>({k:'pay',v:o}));
-  return[...n,...p];
+  return[...n,...p,...(r.adds||[]).map(o=>({k:'add',v:o}))];
 }
 const line=x=>{if(x.k==='debt')return `<div>دين ${x.v.dir==='me'?'إلك على':'عليك إلى'} ${esc(x.v.name)}: <b>${fmt(x.v.amount)}</b></div>`;
+  if(x.k==='add')return `<div>إضافة على دين ${esc(debts.find(d=>d.id===x.v.debt)?.name)}: <b>${fmt(x.v.amount)}</b></div>`;
   if(x.k==='pay')return `<div>تسديد دين ${esc(debts.find(d=>d.id===x.v.debt)?.name)}: <b>${fmt(Number(x.v.amount))}</b></div>`;
   return `<div>${x.type==='in'?'دخل':'مصروف'}: <b class="${x.type}">${fmt(x.amount)}</b> — ${esc(cname(x))} — ${esc(x.why)} (${x.date})</div>`};
-async function savePend(x){if(x.k==='debt')await putDebt(x.v);else if(x.k==='pay')await addPay(x.v.debt,Number(x.v.amount),x.v.date,'');else await put(x)}
+async function savePend(x){if(x.k==='add'){const d=debts.find(y=>y.id===x.v.debt);if(!d)throw 0;await putDebt({...d,amount:d.amount+x.v.amount,adds:[...(d.adds||[]),{i:uid(),amount:x.v.amount,date:x.v.date}]})}else if(x.k==='debt')await putDebt(x.v);else if(x.k==='pay')await addPay(x.v.debt,Number(x.v.amount),x.v.date,'');else await put(x)}
 function showPend(answer){
   $('vout').innerHTML=(answer?'<p>'+esc(answer)+'</p>':'')+pend.map(line).join('')+(pend.length?'<div class="row"><button class="pri" id="ok">تأكيد وحفظ</button><button id="no">إلغاء</button></div>':'');
 }
@@ -313,7 +313,7 @@ const SUPABASE_URL='https://yaptmadurzmdpfogihlv.supabase.co';
 const SUPABASE_KEY='sb_publishable_hQWvKrYUbMigzJd7W28iIA_jekqg_BV';
 
 const W={'واحد':1,'اثنين':2,'ثنين':2,'ثلاث':3,'ثلاثة':3,'اربع':4,'اربعة':4,'خمس':5,'خمسة':5,'ست':6,'ستة':6,'سبع':7,'سبعة':7,'ثمن':8,'ثمانية':8,'تسع':9,'تسعة':9,'عشر':10,'عشرة':10,'عشرين':20,'ثلاثين':30,'اربعين':40,'خمسين':50,'ستين':60,'سبعين':70,'ثمانين':80,'تسعين':90,'مية':100,'مئة':100,'ميتين':200,'خمسمية':500};
-const norm=s=>s.replace(/[أإآ]/g,'ا').replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/(\d)[,٬](?=\d)/g,'$1');
+const norm=s=>s.replace(/[\u064B-\u0652]/g,'').replace(/[أإآ]/g,'ا').replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/(\d)[,٬](?=\d)/g,'$1');
 function money(t){
   let total=0,cur=0,unit=0;
   for(let w of t.split(/\s+/)){
@@ -336,22 +336,42 @@ async function parse(raw){
     return{answer:'المصروف: '+fmt(sum(a,'out'))+' | الدخل: '+fmt(sum(a,'in'))+' د.ع'};
   }
   if(!amount)return{answer:'ما عرفت المبلغ، گوله مرة ثانية.'};
-  const back=/رجعلي|سددلي|رجعني|انطاني من الدين/.test(t);
-  const gave=!back&&/سددت|اسدد|تسديد|وفيت|رجعت ل|(ودي|حول|خلي|دزيت|دفعت|طلعت|نطيت).*(للدين|الدين|ديني)|للدين/.test(t);
-  if(back||gave){
-    const open=debts.filter(x=>x.dir===(back?'me':'them')&&left(x)>0),named=open.filter(x=>t.includes(norm(x.name))),m=named.length?named:open;
-    if(!m.length)return{answer:'ماكو دين مفتوح حتى أسدده. سجّل الدين أول، مثلاً: استدنت من حسن 100 الف.'};
-    if(m.length>1)return{answer:'عندك أكثر من دين، گول الاسم: '+m.map(x=>x.name).join('، ')};
-    if(amount>left(m[0]))return{answer:'المبلغ أكثر من المتبقي ('+fmt(left(m[0]))+').'};
+  const ask=answer=>({answer});
+  const s=(' '+t+' ').replace(/ علي(ا)? دين /,' عليا دين ');
+  const has=n=>s.includes(' '+n+' ')||s.includes(' ل'+n+' ');
+  const known=debts.filter(x=>x.name!=='غير محدد'&&has(norm(x.name)));
+  const adding=/ضيف|اضف|زيد/.test(t);
+  if(!adding&&/سدد|تسديد|وفيت|رجعلي|رجعني|رجعت ل|من (ال)?دين|للدين|لدينه/.test(t)){
+    const dir=/رجعلي|سددلي|رجعني|استلمت|قبضت|اجاني|وصلني|انطاني/.test(t)?'me':/سددت|اسدد|وفيت|وديت|دفعت|رجعت|خليت|حولت|اللي علي/.test(t)?'them':'';
+    if(!dir)return ask('هذا تسديد إلك لو عليك؟ گول: استلمت من فلان تسديد، أو: سددت من دين فلان.');
+    const open=debts.filter(x=>x.dir===dir&&left(x)>0);
+    let m=open.filter(x=>known.includes(x));
+    if(!m.length&&/(من الدين|للدين)( اللي عليا?)? $/.test(s))m=open;
+    if(m.length!==1)return ask(open.length?'حدد الشخص باسمه: '+open.map(x=>x.name).join('، '):'ماكو دين مفتوح بهالاتجاه. سجّل الدين أول.');
+    if(amount>left(m[0]))return ask('المبلغ أكثر من المتبقي ('+fmt(left(m[0]))+').');
     return{pays:[{debt:m[0].id,amount,date}]};
   }
-  if(/دين|استدنت|تداينت|سلف|داينت|قرض/.test(t)){
-    const them=/استدنت|اخذت|تداينت|تسلفت/.test(t),m=t.match(them?/من\s+(\S+)/:/(?:انطيت|نطيت|سلفت|داينت|وديت)\s+(\S+)/);
-    return m?{debts:[{dir:them?'them':'me',name:m[1],amount,date}]}:{answer:'گول الاسم، مثلاً: انطيت علي 50 الف دين، أو: استدنت من حسن 50 الف.'};
+  if(/دين|مطلوب|يطلب|تطلب|اطلب|تداينت|سلف|داينت|قرض|بذمتي/.test(t)){
+    const dir=/استدنت|تداينت|تسلفت|اخذت|مطلوب مني|مطلوب من عندي|يطلبني|يطلبوني|تطلبني|مديون|بذمتي|عليا دين|دين عليا? /.test(s)?'them':/اطلب|انطيت|نطيت|سلفت|داينت|مطلوب لي|مطلوبلي|مطلوب من |عليه دين/.test(t)?'me':'';
+    const stop=/^(عندي|مني|لي|علي|عليا|الدين|دين|مبلغ|الف|دينار|اللي|مطلوب|المطلوب|مطلوبلي|اطلب|الناس|ناس|عند|من|لو)$/;
+    const found=[...s.matchAll(/(\S+) يطلبني|(?<= )(?:من|دين|اطلب|انطيت|نطيت|سلفت|داينت) (\S+)|(?<= )ل(\S+)/g)].map(m=>m[1]||m[2]||m[3]).find(w=>!stop.test(w)&&!money(w));
+    const name=known[0]?.name||found;
+    if(adding){
+      const m=known.filter(x=>!dir||x.dir===dir);
+      if(m.length>1)return ask('أكو أكثر من دين بهالاسم. گول: دين إلي لو دين عليا؟');
+      if(m.length===1)return{adds:[{debt:m[0].id,amount,date}]};
+      if(!name&&!dir)return ask('لأي شخص؟ وهو دين إلك لو عليك؟');
+      return{debts:[{dir:dir||'me',name:name||'غير محدد',amount,date}]};
+    }
+    if(!dir)return ask('هذا دين إلك على الناس لو دين عليك؟ گول مثلاً: أطلب أحمد، أو: مطلوب مني لأحمد، ويا المبلغ.');
+    return{debts:[{dir,name:name||'غير محدد',amount,date}]};
   }
-  const type=!/صرفت|دفعت|اشتريت|انطيت/.test(t)&&/استلمت|قبضت|اجاني|اجتني|وصلني|حصلت|ربحت|بعت|راتب|دخل/.test(t)?'in':'out';
+  const isOut=/صرفت|دفعت|اشتريت/.test(t),isIn=/استلمت|قبضت|اجاني|اجتني|وصلني|حصلت|ربحت|بعت|راتب|دخل/.test(t),kw=Object.values(KEYS).some(k=>k.test(t));
+  if(isIn&&!/دخل|راتب|شغل/.test(t)&&known.some(x=>x.dir==='me'&&left(x)>0))return ask('هذا تسديد دين لو دخل جديد؟ گول: استلمت من فلان تسديد دين، أو: دخل من فلان.');
+  if(!isOut&&!isIn&&!kw)return ask(/انطيت|نطيت/.test(t)?'هذا مصروف لو دين؟ گول «صرفت» أو «دين» ويا الجملة.':'هذا دخل لو مصروف لو دين؟ عيد الجملة وحدد.');
+  const type=isIn&&!isOut?'in':'out';
   const hit=cfg[type].find(c=>t.includes(norm(c.n)));
-  const cat=hit?hit.i:type==='in'?(/راتب/.test(t)?'s1':'s3'):Object.keys(KEYS).find(k=>KEYS[k].test(t))||'c7';
+  const cat=hit?hit.i:type==='in'?(/راتب/.test(t)?'s1':/شغل/.test(t)?'s0':'s3'):Object.keys(KEYS).find(k=>KEYS[k].test(t))||'c7';
   return{ops:[{type,amount,cat:cfg[type].some(c=>c.i===cat)?cat:cfg[type][0]?.i,why:raw,date}]};
 }
 ai={json:parse};$('ask').disabled=false;
