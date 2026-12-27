@@ -135,6 +135,7 @@ function found(){
 }
 const opts=a=>a.map(c=>`<option value="${esc(c.i)}">${esc(c.n)}</option>`).join('');
 function render(){
+  if(!cfg.in.some(c=>c.i==='s4'))cfg.in=[...cfg.in,{i:'s4',n:'مبيعات'}];
   $('nav').innerHTML=[['home','الرئيسية'],['reports','التقارير'],['search','البحث'],['charts','الرسوم'],['debts','الديون'],['settings','الإعدادات']].map(([k,n])=>`<button class="grow" aria-current="${tab===k}" data-a="tab:${k}">${n}</button>`).join('');
   $('filters').hidden=tab!=='search';
   const v=$('fc').value;$('fc').innerHTML='<option value="">كل التصنيفات</option>'+opts([...cfg.in,...cfg.out]);$('fc').value=v;
@@ -281,11 +282,11 @@ function cleanDebt(r){
   const p=(r.pays||[]).filter(o=>debts.some(x=>x.id===o.debt&&o.amount>0&&o.amount<=left(x))&&isDate(o.date)).map(o=>({k:'pay',v:o}));
   return[...n,...p,...(r.adds||[]).map(o=>({k:'add',v:o}))];
 }
-const line=x=>{if(x.k==='debt')return `<div>دين ${x.v.dir==='me'?'إلك على':'عليك إلى'} ${esc(x.v.name)}: <b>${fmt(x.v.amount)}</b></div>`;
+const line=x=>{if(x.k==='reset'){const n=RESET[x.v][2]().length;return `<div class="out"><b>هل أنت متأكد من تصفير قائمة ${RESET[x.v][0]} بالكامل؟</b><br>راح تنمسح ${n} سجلات نهائياً.</div>`}if(x.k==='debt')return `<div>دين ${x.v.dir==='me'?'إلك على':'عليك إلى'} ${esc(x.v.name)}: <b>${fmt(x.v.amount)}</b></div>`;
   if(x.k==='add')return `<div>إضافة على دين ${esc(debts.find(d=>d.id===x.v.debt)?.name)}: <b>${fmt(x.v.amount)}</b></div>`;
   if(x.k==='pay')return `<div>تسديد دين ${esc(debts.find(d=>d.id===x.v.debt)?.name)}: <b>${fmt(Number(x.v.amount))}</b></div>`;
   return `<div>${x.type==='in'?'دخل':'مصروف'}: <b class="${x.type}">${fmt(x.amount)}</b> — ${esc(cname(x))} — ${esc(x.why)} (${x.date})</div>`};
-async function savePend(x){if(x.k==='add'){const d=debts.find(y=>y.id===x.v.debt);if(!d)throw 0;await putDebt({...d,amount:d.amount+x.v.amount,adds:[...(d.adds||[]),{i:uid(),amount:x.v.amount,date:x.v.date}]})}else if(x.k==='debt')await putDebt(x.v);else if(x.k==='pay')await addPay(x.v.debt,Number(x.v.amount),x.v.date,'');else await put(x)}
+async function savePend(x){if(x.k==='reset')return resetSection(x.v);if(x.k==='add'){const d=debts.find(y=>y.id===x.v.debt);if(!d)throw 0;await putDebt({...d,amount:d.amount+x.v.amount,adds:[...(d.adds||[]),{i:uid(),amount:x.v.amount,date:x.v.date}]})}else if(x.k==='debt')await putDebt(x.v);else if(x.k==='pay')await addPay(x.v.debt,Number(x.v.amount),x.v.date,'');else await put(x)}
 function showPend(answer){
   $('vout').innerHTML=(answer?'<p>'+esc(answer)+'</p>':'')+pend.map(line).join('')+(pend.length?'<div class="row"><button class="pri" id="ok">تأكيد وحفظ</button><button id="no">إلغاء</button></div>':'');
 }
@@ -293,7 +294,7 @@ $('ask').onclick=async()=>{
   const t=$('say').value.trim();if(!t)return;
   if(listening)await mic.stop();
   $('ask').disabled=true;pend=[];$('vout').innerHTML='';$('vs').textContent='دا أفهم كلامك…';
-  try{const r=await ai.json($('say').value.trim());pend=[...clean(r),...cleanDebt(r)];showPend(r.answer||(pend.length?'':'ما فهمت عملية، وضّح المبلغ ونوعه.'));$('vs').textContent=''}
+  try{const r=await ai.json($('say').value.trim());pend=r.reset?[{k:'reset',v:r.reset}]:[...clean(r),...cleanDebt(r)];showPend(r.answer||(pend.length?'':'ما فهمت عملية، وضّح المبلغ ونوعه.'));$('vs').textContent=''}
   catch(e){$('vs').textContent='ما گدرت أفهم الطلب، جرّب مرة ثانية.'}
   $('ask').disabled=false;
 };
@@ -328,12 +329,26 @@ function money(t){
   return Math.round(total+cur);
 }
 const KEYS={c0:/غدا|عشا|ريوق|اكل|مطعم|قهوة|شاي|خضر/,c1:/بانزين|وقود|سيارة|تكسي|كروة/,c2:/ملابس|قميص|بنطرون|حذاء/,c3:/دكتور|دوا|علاج|صيدلية/,c4:/تسوق|سوك|سوق|ماركت/,c5:/فاتورة|كهرباء|ماء|انترنت|مولدة|ايجار/,c6:/سينما|لعب|سفر|كافيه/};
+const RESET={
+  debts:['الديون',/دين|ديون/,()=>debts],
+  sales:['المبيعات',/مبيع/,()=>tx.filter(x=>x.type==='in'&&x.cat==='s4')],
+  income:['الدخل والوارد',/دخل|وارد/,()=>tx.filter(x=>x.type==='in'&&x.cat!=='s4')],
+  out:['الصرفيات والمشتريات',/صرف|مصاريف|مشتريات/,()=>tx.filter(x=>x.type==='out')]};
+async function resetSection(k){
+  const ids=RESET[k][2]().map(x=>x.id);
+  for(const id of ids){if(col)await col.doc(id).delete();tx=tx.filter(x=>x.id!==id);debts=debts.filter(x=>x.id!==id)}
+  if(!col)keep();
+}
 async function parse(raw){
   const t=norm(raw),date=iso(t.includes('البارحة')?new Date(Date.now()-864e5):new Date()),amount=money(t);
   if(/شكد|كم |مجموع/.test(t)){
     const n=new Date();if(/اسبوع/.test(t))n.setDate(n.getDate()-(n.getDay()+1)%7);else if(/شهر/.test(t))n.setDate(1);
     const all=!/اليوم|اسبوع|شهر/.test(t),a=all?tx:between(iso(n),iso(new Date()));
     return{answer:'المصروف: '+fmt(sum(a,'out'))+' | الدخل: '+fmt(sum(a,'in'))+' د.ع'};
+  }
+  if(/(^| )و?(صفر|صفرلي|صفري|تصفر|تصفير)( |$)/.test(t)){
+    const k=Object.keys(RESET).filter(k=>RESET[k][1].test(t));
+    return k.length===1?{reset:k[0]}:{answer:'حدد قسم واحد: صفر الديون، أو الوارد، أو الصرفيات، أو المبيعات.'};
   }
   if(!amount)return{answer:'ما عرفت المبلغ، گوله مرة ثانية.'};
   const ask=answer=>({answer});
@@ -366,12 +381,12 @@ async function parse(raw){
     if(!dir)return ask('هذا دين إلك على الناس لو دين عليك؟ گول مثلاً: أطلب أحمد، أو: مطلوب مني لأحمد، ويا المبلغ.');
     return{debts:[{dir,name:name||'غير محدد',amount,date}]};
   }
-  const isOut=/صرفت|دفعت|اشتريت/.test(t),isIn=/استلمت|قبضت|اجاني|اجتني|وصلني|حصلت|ربحت|بعت|راتب|دخل/.test(t),kw=Object.values(KEYS).some(k=>k.test(t));
+  const isOut=/صرفت|دفعت|اشتريت/.test(t),isIn=/استلمت|قبضت|اجاني|اجتني|وصلني|حصلت|ربحت|بعت|مبيع|راتب|دخل/.test(t),kw=Object.values(KEYS).some(k=>k.test(t));
   if(isIn&&!/دخل|راتب|شغل/.test(t)&&known.some(x=>x.dir==='me'&&left(x)>0))return ask('هذا تسديد دين لو دخل جديد؟ گول: استلمت من فلان تسديد دين، أو: دخل من فلان.');
   if(!isOut&&!isIn&&!kw)return ask(/انطيت|نطيت/.test(t)?'هذا مصروف لو دين؟ گول «صرفت» أو «دين» ويا الجملة.':'هذا دخل لو مصروف لو دين؟ عيد الجملة وحدد.');
   const type=isIn&&!isOut?'in':'out';
   const hit=cfg[type].find(c=>t.includes(norm(c.n)));
-  const cat=hit?hit.i:type==='in'?(/راتب/.test(t)?'s1':/شغل/.test(t)?'s0':'s3'):Object.keys(KEYS).find(k=>KEYS[k].test(t))||'c7';
+  const cat=hit?hit.i:type==='in'?(/بعت|مبيع/.test(t)?'s4':/راتب/.test(t)?'s1':/شغل/.test(t)?'s0':'s3'):Object.keys(KEYS).find(k=>KEYS[k].test(t))||'c7';
   return{ops:[{type,amount,cat:cfg[type].some(c=>c.i===cat)?cat:cfg[type][0]?.i,why:raw,date}]};
 }
 ai={json:parse};$('ask').disabled=false;
